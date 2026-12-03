@@ -1,11 +1,13 @@
 // Pulls every game for one chess.com player in one time control from the
 // public Published-Data API and writes site/data/games.json.
+// Also writes work/pgns.jsonl (not committed) for scripts/analyze.py.
 // Usage: node scripts/fetch-games.mjs   (env: CHESS_USER, TIME_CONTROL)
 import { writeFile, mkdir } from 'node:fs/promises';
 
 const USER = (process.env.CHESS_USER || 'TOTYLacroix').toLowerCase();
 const TIME_CONTROL = process.env.TIME_CONTROL || '300'; // 300 = 5|0
 const OUT = new URL('../site/data/games.json', import.meta.url);
+const PGNS = new URL('../work/pgns.jsonl', import.meta.url);
 const UA = `chess-stats-site/1.0 (GitHub Actions; username: ${USER})`;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -57,25 +59,29 @@ function toRow(g, user) {
   const slug = ((g.pgn || '').match(/\[ECOUrl "[^"]*\/openings\/([^"]*)"/) || [])[1] || '';
   const acc = g.accuracies ? (white ? g.accuracies.white : g.accuracies.black) : null;
   return {
-    t: g.end_time, c: white ? 'w' : 'b', r: me.rating, o: opp.rating, res, how,
+    id: String(g.url || '').split('/').pop() || g.uuid, t: g.end_time, c: white ? 'w' : 'b', r: me.rating, o: opp.rating, res, how,
     op: openingFamily(slug), opf: slug.replace(/-/g, ' '), acc: acc ?? null, rated: !!g.rated, url: g.url
   };
 }
 
 async function main() {
   const { archives } = await get(`https://api.chess.com/pub/player/${USER}/games/archives`);
-  const games = [];
+  const games = [], pgns = [];
   for (const url of archives) {          // one request at a time, as chess.com asks
     const month = await get(url);
     for (const g of month.games || []) {
       if (g.rules !== 'chess' || g.time_control !== TIME_CONTROL) continue;
-      games.push(toRow(g, USER));
+      const row = toRow(g, USER);
+      games.push(row);
+      if (g.pgn) pgns.push(JSON.stringify({ id: row.id, c: row.c, t: row.t, pgn: g.pgn }));
     }
   }
   games.sort((a, b) => a.t - b.t);
   const data = { user: USER, time_control: TIME_CONTROL, generated: new Date().toISOString(), games };
   await mkdir(new URL('.', OUT), { recursive: true });
   await writeFile(OUT, JSON.stringify(data));
+  await mkdir(new URL('.', PGNS), { recursive: true });
+  await writeFile(PGNS, pgns.join('\n') + '\n');
   console.log(`Wrote ${games.length} games from ${archives.length} monthly archives.`);
 }
 

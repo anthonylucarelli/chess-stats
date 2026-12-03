@@ -19,6 +19,7 @@ concurrency:
 jobs:
   update-and-deploy:
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
@@ -35,11 +36,29 @@ jobs:
           CHESS_USER: TOTYLacroix
           TIME_CONTROL: '300'
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Stockfish
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q stockfish
+          pip install chess==1.11.2
+
+      - name: Analyze new games with Stockfish
+        run: python scripts/analyze.py
+        continue-on-error: true   # a failed analysis still deploys the rest
+        env:
+          STOCKFISH: /usr/games/stockfish
+          DEPTH: '12'
+          TIME_BUDGET_MIN: '45'   # unfinished games carry over to the next run
+
       - name: Commit refreshed data
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add site/data/games.json
+          git add site/data/games.json site/data/analysis.json
           git diff --cached --quiet || (git commit -m "Update games data" && git push)
 
       - uses: actions/configure-pages@v5

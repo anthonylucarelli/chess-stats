@@ -67,6 +67,10 @@ th{font-weight:500;color:var(--muted);font-size:13px}
 th:first-child,td:first-child{text-align:left;white-space:normal}
 td a{color:var(--accent)}
 #monthly td:first-child{white-space:nowrap}
+.estats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:12px}
+.estat{border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.estat .num{font-size:34px;font-weight:600;line-height:1.1}
+.estat .l{font-size:13px;color:var(--muted)}.estat .s{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
 .empty{color:var(--muted);font-size:14px;padding:16px 0}
 details{color:var(--muted);font-size:14px}details p{max-width:72ch}
 footer{color:var(--muted);font-size:13px;padding:0 0 40px}
@@ -100,6 +104,23 @@ footer{color:var(--muted);font-size:13px;padding:0 0 40px}
     <h2>Month by month</h2>
     <p class="sub">Accuracy averages only the games you ran Game Review on.</p>
     <div class="scroll"><table><thead><tr><th>Month</th><th>Games</th><th>Win %</th><th>Rating at month end</th><th>Change</th><th>Avg. accuracy</th><th>Reviewed</th></tr></thead><tbody id="monthBody"></tbody></table></div>
+  </section>
+
+  <section class="card" id="engine">
+    <h2>Engine analysis</h2>
+    <p class="sub" id="engCover">Stockfish analyzes new games every day.</p>
+    <div class="estats" id="engStats"></div>
+    <h3 style="margin-top:24px">Accuracy by month</h3>
+    <div class="key"><span><i style="background:var(--accent)"></i>You</span><span><i style="background:var(--draw)"></i>Your opponents</span></div>
+    <div class="fig short" id="accFig"><svg id="accSvg" role="img" aria-label="Line chart of average engine accuracy by month, you versus your opponents"></svg></div>
+    <div class="three" style="margin-top:24px">
+      <div><h3>Where your blunders happen</h3><p class="sub" style="margin-top:-6px">Opening is moves 1–10; the last row overlaps the others.</p><div class="rows" id="engPhase"></div></div>
+      <div><h3>Accuracy by result</h3><div class="rows" id="engResult"></div></div>
+      <div><h3>The position when you resigned</h3><div class="rows" id="engResign"></div></div>
+    </div>
+    <h3 style="margin-top:24px">Your costliest moves</h3>
+    <p class="sub">The single move in each game that swung the evaluation most against you. Evaluations are in pawns from your side.</p>
+    <div class="scroll"><table><thead><tr><th>Date</th><th>Move</th><th>Eval before</th><th>Eval after</th><th>Result</th><th>Game</th></tr></thead><tbody id="engWorst"></tbody></table></div>
   </section>
 
   <div class="two">
@@ -148,7 +169,7 @@ footer{color:var(--muted);font-size:13px;padding:0 0 40px}
   </section>
 
   <details><summary>About these numbers</summary>
-    <p>Every 5|0 standard game TOTYLacroix has finished on chess.com, pulled from chess.com's public game archive once a day by a GitHub Action. Ratings are your rating after each game; rating-gap comparisons use both players' ratings going into the game, estimated from the rating change. Win rate counts draws as non-wins. Times are in Central time. Openings are grouped by family, so every Caro-Kann line counts as Caro-Kann Defense.</p>
+    <p>Every 5|0 standard game TOTYLacroix has finished on chess.com, pulled from chess.com's public game archive once a day by a GitHub Action. Ratings are your rating after each game; rating-gap comparisons use both players' ratings going into the game, estimated from the rating change. Win rate counts draws as non-wins. Times are in Central time. Openings are grouped by family, so every Caro-Kann line counts as Caro-Kann Defense. Engine analysis is Stockfish at depth 12, run by the same daily Action; accuracy uses Lichess's formula, so it tracks chess.com's Game Review closely but won't match it exactly.</p>
   </details>
 </main>
 <footer class="wrap" id="foot"></footer>
@@ -302,19 +323,85 @@ function renderHours(xs) {
   });
 }
 
+
+let AN = {}, ANmeta = null;
+const ev = (cp) => Math.abs(cp) >= 1000 ? (cp > 0 ? '+M' : '−M') : (cp > 0 ? '+' : cp < 0 ? '−' : '') + (Math.abs(cp) / 100).toFixed(1);
+const avg = (a) => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
+function renderEngine(xs) {
+  const done = xs.filter((g) => AN[g.id]);
+  const total = ANmeta ? Object.keys(AN).length : 0;
+  $('engCover').textContent = done.length
+    ? `Stockfish (depth ${ANmeta.depth}) has analyzed ${nf.format(done.length)} of the ${nf.format(xs.length)} games in this period. A move is an inaccuracy, mistake or blunder when it cuts your winning chances by 10, 20 or 30 points, the same yardstick Lichess uses.`
+    : (total ? 'None of the games in this period have been analyzed yet.' : 'Stockfish hasn’t analyzed any games yet. The daily update works through them, newest first.');
+  const ids = ['engStats', 'engPhase', 'engResult', 'engResign', 'engWorst'];
+  if (!done.length) { ids.forEach((i) => { $(i).innerHTML = ''; }); $('accSvg').innerHTML = ''; return; }
+  const A = done.map((g) => [g, AN[g.id]]);
+  const myAcc = avg(A.map(([, a]) => a.acc).filter((v) => v != null)), opAcc = avg(A.map(([, a]) => a.oacc).filter((v) => v != null));
+  const per = (k) => (A.reduce((s, [, a]) => s + a[k], 0) / A.length).toFixed(2);
+  const losses = A.filter(([g]) => g.res === 'L'), firstMe = losses.filter(([, a]) => a.first === 'me').length;
+  const st = (l, n, s) => `<div class="estat"><div class="l">${l}</div><div class="num">${n}</div><div class="s">${s}</div></div>`;
+  $('engStats').innerHTML =
+    st('Your average accuracy', myAcc.toFixed(1), `Opponents: ${opAcc.toFixed(1)}`) +
+    st('Blunders per game', per('b'), `Opponents: ${per('ob')}`) +
+    st('Mistakes per game', per('m'), `Opponents: ${per('om')}`) +
+    st('Losses where you blundered first', losses.length ? pct(firstMe, losses.length) + '%' : '—', `${nf.format(firstMe)} of ${nf.format(losses.length)} analyzed losses`);
+  // where blunders happen
+  const bp = { opening: 0, middlegame: 0, endgame: 0 }; let bt = 0, blow = 0;
+  for (const [, a] of A) { for (const k in bp) bp[k] += a.bp[k] || 0; bt += a.b; blow += a.blow || 0; }
+  $('engPhase').innerHTML = [['Opening', bp.opening], ['Middlegame', bp.middlegame], ['Endgame', bp.endgame]]
+    .map(([l, n]) => barRow(l, pct(n, bt) + '%', [[pct(n, bt), 'var(--loss)']], nf.format(n))).join('') +
+    barRow('Under 30 s on your clock', pct(blow, bt) + '%', [[pct(blow, bt), 'var(--muted)']], nf.format(blow));
+  // accuracy by result
+  $('engResult').innerHTML = [['Wins', 'W', 'var(--win)'], ['Draws', 'D', 'var(--draw)'], ['Losses', 'L', 'var(--loss)']].map(([l, r, c]) => {
+    const v = avg(A.filter(([g, a]) => g.res === r && a.acc != null).map(([, a]) => a.acc)); const n = A.filter(([g]) => g.res === r).length;
+    return barRow(l, nf.format(n), [[v || 0, c]], v == null ? '—' : v.toFixed(1));
+  }).join('');
+  // resignation check
+  const res = A.filter(([g]) => g.how === 'Resigned');
+  const buckets = [['Lost (−3 or worse)', -1e9, -300], ['Clearly worse (−1 to −3)', -300, -100], ['Roughly level', -100, 100], ['You were better', 100, 1e9]];
+  $('engResign').innerHTML = res.length ? buckets.map(([l, lo, hi]) => { const n = res.filter(([, a]) => a.end > lo && a.end <= hi).length; return barRow(l, pct(n, res.length) + '%', [[pct(n, res.length), l.startsWith('Lost') ? 'var(--muted)' : 'var(--loss)']], nf.format(n)); }).join('') + `<p class="sub" style="margin:4px 0 0">${nf.format(res.length)} analyzed resignations.</p>` : '<div class="empty">No analyzed resignations in this period.</div>';
+  // costliest moves
+  const worst = A.filter(([, a]) => a.worst).sort((x, y) => y[1].worst.drop - x[1].worst.drop).slice(0, 8);
+  $('engWorst').innerHTML = worst.map(([g, a]) => { const w = a.worst, n = Math.ceil(w.ply / 2), dots = w.ply % 2 ? '.' : '...';
+    return `<tr><td>${fmtDay(g.t)}</td><td>${n}${dots} ${esc(w.san)}</td><td>${ev(w.before)}</td><td class="dn">${ev(w.after)}</td><td>${{ W: 'Win', L: 'Loss', D: 'Draw' }[g.res]}</td><td>${/^https:\/\//.test(g.url || '') ? `<a href="${esc(g.url)}" target="_blank" rel="noopener">View</a>` : '—'}</td></tr>`; }).join('');
+  renderAcc(A);
+}
+function renderAcc(A) {
+  const s = $('accSvg'), fig = $('accFig'); fig.querySelectorAll('.tip').forEach((t) => t.remove());
+  const Wd = s.clientWidth, H = s.clientHeight; if (!Wd) return;
+  const by = group(A, ([g]) => { const p = parts(g.t); return p.year + '-' + p.month; });
+  const rows = [...by].map(([k, gs]) => ({ k, n: gs.length, me: avg(gs.map(([, a]) => a.acc).filter((v) => v != null)), op: avg(gs.map(([, a]) => a.oacc).filter((v) => v != null)) })).filter((r) => r.me != null);
+  if (!rows.length) { s.innerHTML = ''; return; }
+  const m = { t: 16, r: 16, b: 28, l: 38 };
+  const vals = rows.flatMap((r) => [r.me, r.op]).filter((v) => v != null);
+  const lo = Math.floor((Math.min(...vals) - 3) / 5) * 5, hi = Math.ceil((Math.max(...vals) + 3) / 5) * 5;
+  const step = rows.length > 1 ? (Wd - m.l - m.r) / (rows.length - 1) : 0;
+  const X = (i) => rows.length > 1 ? m.l + i * step : (m.l + Wd - m.r) / 2, Y = (v) => H - m.b - (v - lo) / (hi - lo) * (H - m.t - m.b);
+  let g = '';
+  for (let v = lo; v <= hi; v += 5) g += `<line x1="${m.l}" x2="${Wd - m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${m.l - 6}" y="${Y(v) + 4}" text-anchor="end">${v}</text>`;
+  const every = Math.ceil(rows.length / Math.max(2, Math.floor(Wd / 70)));
+  rows.forEach((r, i) => { if (i % every === 0 || i === rows.length - 1) g += `<text x="${X(i)}" y="${H - 8}" text-anchor="${rows.length > 1 && i === 0 ? 'start' : rows.length > 1 && i === rows.length - 1 ? 'end' : 'middle'}">${fmtMonth(r.k).replace(' 20', ' ’')}</text>`; });
+  const line = (k, c, dash) => `<path d="${rows.map((r, i) => (i ? 'L' : 'M') + X(i) + ',' + Y(r[k])).join('')}" fill="none" stroke="${c}" stroke-width="2" ${dash ? 'stroke-dasharray="5 4"' : ''}/>` + rows.map((r, i) => `<circle data-i="${i}" cx="${X(i)}" cy="${Y(r[k])}" r="${r.n < 10 ? 3 : 4.5}" fill="${c}"/>`).join('');
+  s.innerHTML = g + line('op', 'var(--draw)', true) + line('me', 'var(--accent)');
+  const tip = document.createElement('div'); tip.className = 'tip'; tip.hidden = true; fig.append(tip);
+  s.querySelectorAll('circle').forEach((c) => { const show = () => { const r = rows[+c.dataset.i]; tip.innerHTML = `<b>${r.me.toFixed(1)}</b> you · ${r.op.toFixed(1)} opponents<span>${fmtMonth(r.k)} · ${r.n} analyzed games</span>`; tip.hidden = false; const x = +c.getAttribute('cx'); tip.style.left = Math.max(0, Math.min(Wd - tip.offsetWidth, x - tip.offsetWidth / 2)) + 'px'; tip.style.top = Math.max(0, +c.getAttribute('cy') - 60) + 'px'; };
+    c.addEventListener('pointerenter', show); c.addEventListener('pointerdown', show); c.addEventListener('pointerleave', () => { tip.hidden = true; }); });
+}
 function render() {
   document.querySelectorAll('.tabs button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.p === period)));
   const xs = filtered();
-  renderHeader(xs); renderRating(xs); renderMonthly(xs); renderSplits(xs); renderHours(xs);
+  renderHeader(xs); renderRating(xs); renderMonthly(xs); renderSplits(xs); renderHours(xs); renderEngine(xs);
 }
 
 document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => {
   period = b.dataset.p; try { localStorage.setItem('cs-period', period); } catch (e) {} render();
 }));
-let rt; const ro = new ResizeObserver(() => { clearTimeout(rt); rt = setTimeout(() => { const xs = filtered(); renderRating(xs); renderHours(xs); }, 80); });
-ro.observe($('ratingFig')); ro.observe($('hourFig'));
+let rt; const ro = new ResizeObserver(() => { clearTimeout(rt); rt = setTimeout(() => { const xs = filtered(); renderRating(xs); renderHours(xs); renderEngine(xs); }, 80); });
+ro.observe($('ratingFig')); ro.observe($('hourFig')); ro.observe($('accFig'));
 
-fetch('data/games.json', { cache: 'no-cache' }).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }).then((d) => {
+const analysisLoad = fetch('data/analysis.json', { cache: 'no-cache' }).then((r) => r.ok ? r.json() : null).catch(() => null);
+fetch('data/games.json', { cache: 'no-cache' }).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(async (d) => {
+  const an = await analysisLoad; if (an && an.games) { AN = an.games; ANmeta = an; }
   ALL = (d.games || []).slice().sort((a, b) => a.t - b.t);
   // ratings in the archive are after the game; estimate both players' ratings going into it
   ALL.forEach((g, i) => { g.pre = i ? ALL[i - 1].r : g.r; g.opre = g.o + (g.r - g.pre); }); generated = d.generated;
