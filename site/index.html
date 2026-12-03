@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TOTYLacroix Blitz Stats</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a club scoreboard — plain, exact, a little proud.
+   IDEA: the tournament crosstable and the board it was played on.
+   PICTURE: the rating line across the green board band, peak flagged.
+   COLOUR and TYPE: board green, paper, coral for losses; Barlow Condensed numbers, Inter text.
+   LAYOUT: green band with title, period switch and four figures; chart; then two-up panels. */
+:root{color-scheme:light dark;
+  --bg:light-dark(#f7f6f2,#0f1512);--panel:light-dark(#ffffff,#16201b);--ink:light-dark(#18211c,#e9eee9);
+  --muted:light-dark(#5d6a62,#9aa89f);--line:light-dark(#e2e3dc,#26332c);
+  --board:light-dark(#1d3b2f,#14261e);--board2:light-dark(#2a5241,#1d3529);--onboard:#f3f1e7;
+  --win:light-dark(#2f7d4f,#5fc285);--loss:light-dark(#d9482b,#f07a5f);--draw:light-dark(#9aa39d,#6d7a72);--accent:light-dark(#2f7d4f,#5fc285)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:1240px;margin:0 auto;padding:0 max(4vw,16px)}
+.band{background:var(--board);color:var(--onboard);position:relative;padding:clamp(28px,4vw,52px) 0 clamp(24px,3vw,40px)}
+.band::after{content:"";position:absolute;left:0;right:0;bottom:-12px;height:12px;background:repeating-conic-gradient(var(--board) 0 25%,var(--board2) 0 50%) 0 0/24px 24px}
+h1,h2,.num{font-family:"Barlow Condensed",sans-serif;letter-spacing:.01em}
+h1{font-size:clamp(34px,5vw,52px);line-height:1.05;margin:0 0 10px;font-weight:700;text-wrap:balance}
+.lede{max-width:68ch;margin:0;font-size:17px;color:#d9dfd6}
+.lede b{color:#fff;font-weight:600}
+.meta{font-size:13px;color:#b6c2b8;margin-top:8px}
+.tabs{display:flex;flex-wrap:wrap;gap:6px;margin:22px 0}
+.tabs button{font:500 15px Inter,sans-serif;min-height:44px;padding:0 16px;border-radius:999px;border:1px solid #ffffff40;background:transparent;color:var(--onboard);cursor:pointer}
+.tabs button[aria-pressed=true]{background:var(--onboard);color:var(--board);border-color:var(--onboard)}
+.tabs button:focus-visible{outline:3px solid #ffd36b;outline-offset:2px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:12px}
+.kpi{background:#ffffff12;border:1px solid #ffffff22;border-radius:10px;padding:14px 16px}
+.kpi .l{font-size:13px;color:#c3ccc4}
+.kpi .num{font-size:clamp(34px,4.4vw,46px);font-weight:600;line-height:1.1;white-space:nowrap}
+.kpi .s{font-size:13px;color:#c3ccc4;font-variant-numeric:tabular-nums}
+.up{color:var(--win)}.dn{color:var(--loss)}
+.band .up{color:#8fe0ab}.band .dn{color:#ff9d86}
+main{padding:40px 0 56px;display:grid;gap:20px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:clamp(16px,2.4vw,24px)}
+h2{font-size:28px;font-weight:600;line-height:1.1;margin:0 0 4px}
+h3{font-size:16px;font-weight:600;margin:0 0 10px}
+.sub{color:var(--muted);font-size:14px;margin:0 0 16px;max-width:70ch}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:20px}
+.three{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:20px}
+.fig{position:relative;min-height:320px}.fig svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.fig.short{min-height:260px}
+svg text{font:12px Inter,sans-serif;fill:var(--muted)}
+.tip{position:absolute;pointer-events:none;background:var(--panel);border:1px solid var(--line);box-shadow:0 6px 20px #0002;border-radius:8px;padding:7px 10px;font-size:13px;white-space:nowrap;z-index:3}
+.tip span{display:block;color:var(--muted)}
+.rows{display:grid;gap:10px}
+.row{display:grid;grid-template-columns:minmax(0,10em) minmax(0,1fr) 4.4em;gap:10px;align-items:center;font-size:14px}
+.row .tr{height:16px;background:light-dark(#eceee8,#212c26);border-radius:3px;overflow:hidden;display:flex}
+.row .tr i{display:block;height:100%}
+.row b{font-weight:600;text-align:right;font-variant-numeric:tabular-nums}
+.row small{color:var(--muted)}
+.key{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;color:var(--muted);margin-bottom:12px}
+.key i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{padding:8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th{font-weight:500;color:var(--muted);font-size:13px}
+th:first-child,td:first-child{text-align:left;white-space:normal}
+td a{color:var(--accent)}
+#monthly td:first-child{white-space:nowrap}
+.empty{color:var(--muted);font-size:14px;padding:16px 0}
+details{color:var(--muted);font-size:14px}details p{max-width:72ch}
+footer{color:var(--muted);font-size:13px;padding:0 0 40px}
+@media(max-width:600px){table{font-size:13px}.row{grid-template-columns:minmax(0,8em) minmax(0,1fr) 3.8em}}
+</style>
+</head>
+<body>
+<header class="band">
+  <div class="wrap">
+    <h1>TOTYLacroix · 5-minute blitz</h1>
+    <p class="lede" id="lede">Loading your games…</p>
+    <div class="meta" id="meta"></div>
+    <div class="tabs" role="group" aria-label="Period">
+      <button type="button" data-p="all" aria-pressed="true">All time</button>
+      <button type="button" data-p="180" aria-pressed="false">Last 6 months</button>
+      <button type="button" data-p="90" aria-pressed="false">Last 90 days</button>
+      <button type="button" data-p="30" aria-pressed="false">Last 30 days</button>
+    </div>
+    <div class="kpis" id="kpis"></div>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="card" id="rating">
+    <h2>Rating after every game</h2>
+    <p class="sub">Each point is one 5|0 game. Dashed stretches are breaks of two weeks or more; the flagged dot is the peak in this period.</p>
+    <div class="fig" id="ratingFig"><svg id="ratingSvg" role="img" aria-label="Line chart of rating after each game"></svg></div>
+  </section>
+
+  <section class="card" id="monthly">
+    <h2>Month by month</h2>
+    <p class="sub">Accuracy averages only the games you ran Game Review on.</p>
+    <div class="scroll"><table><thead><tr><th>Month</th><th>Games</th><th>Win %</th><th>Rating at month end</th><th>Change</th><th>Avg. accuracy</th><th>Reviewed</th></tr></thead><tbody id="monthBody"></tbody></table></div>
+  </section>
+
+  <div class="two">
+    <section class="card" id="color">
+      <h2>White vs. Black</h2>
+      <p class="sub">Share of games won, drawn and lost with each color.</p>
+      <div class="key"><span><i style="background:var(--win)"></i>Win</span><span><i style="background:var(--draw)"></i>Draw</span><span><i style="background:var(--loss)"></i>Loss</span></div>
+      <div class="rows" id="colorRows"></div>
+    </section>
+    <section class="card" id="opponents">
+      <h2>Stronger and weaker opponents</h2>
+      <p class="sub">Win rate by the opponent's rating minus yours going into the game. Small numbers are games played.</p>
+      <div class="rows" id="oppRows"></div>
+    </section>
+  </div>
+
+  <section class="card" id="endings">
+    <h2>How your games end</h2>
+    <p class="sub" id="endLede"></p>
+    <div class="three">
+      <div><h3>Wins</h3><div class="rows" id="endW"></div></div>
+      <div><h3>Losses</h3><div class="rows" id="endL"></div></div>
+      <div><h3>Draws</h3><div class="rows" id="endD"></div></div>
+    </div>
+  </section>
+
+  <section class="card" id="hours">
+    <h2>Win rate by time of day</h2>
+    <p class="sub">Central time, three-hour blocks. Numbers above the bars are games played; faded bars have under 30 games.</p>
+    <div class="fig short" id="hourFig"><svg id="hourSvg" role="img" aria-label="Bar chart of win rate by time of day"></svg></div>
+  </section>
+
+  <section class="card" id="openings">
+    <h2>Most-played openings</h2>
+    <p class="sub">Opening families as chess.com names them, top 8 with each color.</p>
+    <div class="two">
+      <div class="scroll"><h3>As White</h3><table><thead><tr><th>Opening</th><th>Games</th><th>Win %</th><th>Loss %</th></tr></thead><tbody id="opW"></tbody></table></div>
+      <div class="scroll"><h3>As Black</h3><table><thead><tr><th>Opening</th><th>Games</th><th>Win %</th><th>Loss %</th></tr></thead><tbody id="opB"></tbody></table></div>
+    </div>
+  </section>
+
+  <section class="card" id="upsets">
+    <h2>Biggest upsets</h2>
+    <p class="sub">Your wins against the highest-rated opponents relative to you.</p>
+    <div class="scroll"><table><thead><tr><th>Date</th><th>Opponent before</th><th>Your rating before</th><th>Gap</th><th>Ended by</th><th>Game</th></tr></thead><tbody id="upBody"></tbody></table></div>
+  </section>
+
+  <details><summary>About these numbers</summary>
+    <p>Every 5|0 standard game TOTYLacroix has finished on chess.com, pulled from chess.com's public game archive once a day by a GitHub Action. Ratings are your rating after each game; rating-gap comparisons use both players' ratings going into the game, estimated from the rating change. Win rate counts draws as non-wins. Times are in Central time. Openings are grouped by family, so every Caro-Kann line counts as Caro-Kann Defense.</p>
+  </details>
+</main>
+<footer class="wrap" id="foot"></footer>
+
+<script>
+{
+const TZ = 'America/Chicago';
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const nf = new Intl.NumberFormat('en-US');
+const parts = (t) => Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(t * 1000)).map((p) => [p.type, p.value]));
+const fmtDay = (t) => new Date(t * 1000).toLocaleDateString('en-US', { timeZone: TZ, month: 'short', day: 'numeric', year: 'numeric' });
+const fmtMonth = (k) => { const [y, m] = k.split('-').map(Number); return new Date(Date.UTC(y, m - 1, 15)).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', year: 'numeric' }); };
+const signed = (v) => v == null ? '—' : (v > 0 ? '+' : v < 0 ? '−' : '±') + Math.abs(v);
+const pct = (a, b) => b ? Math.round(1000 * a / b) / 10 : 0;
+const winPct = (xs) => pct(xs.filter((g) => g.res === 'W').length, xs.length);
+const group = (xs, f) => { const m = new Map(); for (const x of xs) { const k = f(x); if (!m.has(k)) m.set(k, []); m.get(k).push(x); } return m; };
+
+let ALL = [], period = 'all', generated = null;
+try { const p = localStorage.getItem('cs-period'); if (p) period = p; } catch (e) {}
+
+const barRow = (label, note, segs, value) => `<div class="row"><span>${esc(label)}${note ? ` <small>${esc(note)}</small>` : ''}</span><div class="tr">${segs.map(([w, c]) => `<i style="width:${Math.max(0, w)}%;background:${c}"></i>`).join('')}</div><b>${esc(value)}</b></div>`;
+
+function filtered() {
+  if (period === 'all' || !ALL.length) return ALL;
+  const end = ALL[ALL.length - 1].t; const from = end - Number(period) * 86400;
+  return ALL.filter((g) => g.t > from);
+}
+
+function renderHeader(xs) {
+  if (!xs.length) { $('lede').textContent = 'No 5-minute games in this period.'; $('kpis').innerHTML = ''; return; }
+  const last = xs[xs.length - 1], first = xs[0];
+  const pk = xs.reduce((a, b) => b.r > a.r ? b : a);
+  const before = ALL.filter((g) => g.t <= last.t - 30 * 86400);
+  const base = before.length ? before[before.length - 1].r : ALL[0].r;
+  const ch30 = last.r - base;
+  const W = xs.filter((g) => g.res === 'W').length, L = xs.filter((g) => g.res === 'L').length, D = xs.length - W - L;
+  const off = pk.r - last.r;
+  $('lede').innerHTML = `You're at <b>${nf.format(last.r)}</b>${off > 0 ? `, <b>${off}</b> points off your ${period === 'all' ? '' : 'period '}peak of <b>${nf.format(pk.r)}</b> (${fmtDay(pk.t)})` : ', right at your peak'}, after <b>${nf.format(xs.length)}</b> games since ${fmtDay(first.t)}. You started ${period === 'all' ? '' : 'this period '}at <b>${nf.format(first.r)}</b>.`;
+  const k = (l, n, s) => `<div class="kpi"><div class="l">${l}</div><div class="num">${n}</div><div class="s">${s}</div></div>`;
+  $('kpis').innerHTML =
+    k('Current rating', nf.format(last.r), `<span class="${ch30 > 0 ? 'up' : ch30 < 0 ? 'dn' : ''}">${signed(ch30)}</span> vs. 30 days earlier`) +
+    k('Peak rating', nf.format(pk.r), 'Set ' + fmtDay(pk.t)) +
+    k('Win rate', winPct(xs) + '%', `${nf.format(W)} W · ${nf.format(D)} D · ${nf.format(L)} L`) +
+    k('Games played', nf.format(xs.length), `${fmtDay(first.t)} to ${fmtDay(last.t)}`);
+}
+
+function renderRating(xs) {
+  const s = $('ratingSvg'), fig = $('ratingFig');
+  fig.querySelectorAll('.tip').forEach((t) => t.remove());
+  const Wd = s.clientWidth, H = s.clientHeight;
+  if (!xs.length || !Wd) { s.innerHTML = ''; return; }
+  const m = { t: 22, r: 16, b: 28, l: 44 };
+  const t0 = xs[0].t, t1 = Math.max(xs[xs.length - 1].t, t0 + 1);
+  let lo = Math.min(...xs.map((g) => g.r)), hi = Math.max(...xs.map((g) => g.r));
+  const step = hi - lo > 300 ? 100 : hi - lo > 120 ? 50 : 25;
+  lo = Math.floor((lo - 10) / step) * step; hi = Math.ceil((hi + 10) / step) * step;
+  const X = (t) => m.l + (t - t0) / (t1 - t0) * (Wd - m.l - m.r);
+  const Y = (v) => H - m.b - (v - lo) / (hi - lo) * (H - m.t - m.b);
+  let g = '';
+  for (let v = lo; v <= hi; v += step) g += `<line x1="${m.l}" x2="${Wd - m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${m.l - 8}" y="${Y(v) + 4}" text-anchor="end">${v}</text>`;
+  const days = (t1 - t0) / 86400, n = Wd < 520 ? 3 : 6;
+  for (let i = 0; i <= n; i++) {
+    const t = t0 + (t1 - t0) * i / n;
+    const lab = new Date(t * 1000).toLocaleDateString('en-US', days > 120 ? { timeZone: TZ, month: 'short', year: '2-digit' } : { timeZone: TZ, month: 'short', day: 'numeric' });
+    g += `<text x="${X(t)}" y="${H - 8}" text-anchor="${i === 0 ? 'start' : i === n ? 'end' : 'middle'}">${lab}</text>`;
+  }
+  // a gap of two weeks or more without games is drawn dashed
+  const pt = (x) => X(x.t).toFixed(1) + ',' + Y(x.r).toFixed(1);
+  const gapped = (i) => i && xs[i].t - xs[i - 1].t >= 14 * 86400;
+  const d = xs.map((x, i) => (i && !gapped(i) ? 'L' : 'M') + pt(x)).join('');
+  const gd = xs.map((x, i) => gapped(i) ? 'M' + pt(xs[i - 1]) + 'L' + pt(x) : '').join('');
+  const pk = xs.reduce((a, b) => b.r > a.r ? b : a);
+  const px = X(pk.t), anchor = px > Wd - 70 ? 'end' : px < m.l + 40 ? 'start' : 'middle';
+  s.innerHTML = g + `<path d="${gd}" fill="none" stroke="var(--muted)" stroke-width="1.2" stroke-dasharray="3 4"/><path class="line" d="${d}" fill="none" stroke="var(--accent)" stroke-width="1.6" stroke-linejoin="round"/>` +
+    `<circle cx="${px}" cy="${Y(pk.r)}" r="5.5" fill="var(--accent)" stroke="var(--panel)" stroke-width="2"/>` +
+    `<text x="${px}" y="${Y(pk.r) - 11}" text-anchor="${anchor}" style="fill:var(--ink);font-weight:600">Peak ${pk.r}</text>` +
+    `<line id="hair" y1="${m.t}" y2="${H - m.b}" stroke="var(--muted)" stroke-dasharray="3 3" opacity="0"/><circle id="hdot" r="4" fill="var(--accent)" opacity="0"/>` +
+    `<rect id="hit" x="${m.l}" y="0" width="${Wd - m.l - m.r}" height="${H}" fill="transparent"/>`;
+  const tip = document.createElement('div'); tip.className = 'tip'; tip.hidden = true; fig.append(tip);
+  const hair = s.querySelector('#hair'), dot = s.querySelector('#hdot');
+  const move = (ev) => {
+    const r = s.getBoundingClientRect(); const t = t0 + (ev.clientX - r.left - m.l) / (Wd - m.l - m.r) * (t1 - t0);
+    let lo2 = 0, hi2 = xs.length - 1; while (lo2 < hi2) { const mid = (lo2 + hi2) >> 1; if (xs[mid].t < t) lo2 = mid + 1; else hi2 = mid; }
+    const x = (lo2 > 0 && Math.abs(xs[lo2 - 1].t - t) < Math.abs(xs[lo2].t - t)) ? xs[lo2 - 1] : xs[lo2];
+    hair.setAttribute('x1', X(x.t)); hair.setAttribute('x2', X(x.t)); hair.setAttribute('opacity', 1);
+    dot.setAttribute('cx', X(x.t)); dot.setAttribute('cy', Y(x.r)); dot.setAttribute('opacity', 1);
+    tip.innerHTML = `<b>${x.r}</b> after a ${{ W: 'win', L: 'loss', D: 'draw' }[x.res]}<span>${fmtDay(x.t)} · vs ${x.o} · ${esc(x.op)}</span>`;
+    tip.hidden = false;
+    const tw = tip.offsetWidth; const left = X(x.t) + 12 + tw > Wd ? X(x.t) - tw - 12 : X(x.t) + 12;
+    tip.style.left = Math.max(0, left) + 'px'; tip.style.top = Math.max(0, Y(x.r) - 56) + 'px';
+  };
+  const hit = s.querySelector('#hit');
+  hit.addEventListener('pointermove', move); hit.addEventListener('pointerdown', move);
+  hit.addEventListener('pointerleave', () => { tip.hidden = true; hair.setAttribute('opacity', 0); dot.setAttribute('opacity', 0); });
+}
+
+function renderMonthly(xs) {
+  const by = group(xs, (g) => { const p = parts(g.t); return p.year + '-' + p.month; });
+  let prevEnd = null; const rows = [];
+  const firstKey = [...by.keys()][0];
+  if (firstKey) { const before = ALL.filter((g) => g.t < xs[0].t); if (before.length) prevEnd = before[before.length - 1].r; }
+  for (const [k, gs] of by) {
+    const acc = gs.filter((g) => g.acc != null); const end = gs[gs.length - 1].r;
+    rows.push({ k, n: gs.length, w: winPct(gs), end, ch: prevEnd == null ? null : end - prevEnd, acc: acc.length ? (acc.reduce((s, g) => s + g.acc, 0) / acc.length).toFixed(1) : '—', rev: acc.length });
+    prevEnd = end;
+  }
+  $('monthBody').innerHTML = rows.reverse().map((r) => `<tr><td>${fmtMonth(r.k)}</td><td>${nf.format(r.n)}</td><td>${r.w}%</td><td>${nf.format(r.end)}</td><td class="${r.ch > 0 ? 'up' : r.ch < 0 ? 'dn' : ''}">${signed(r.ch)}</td><td>${r.acc}</td><td>${nf.format(r.rev)}</td></tr>`).join('') || `<tr><td colspan="7" class="empty">No games in this period.</td></tr>`;
+}
+
+function renderSplits(xs) {
+  $('colorRows').innerHTML = [['White', 'w'], ['Black', 'b']].map(([name, c]) => {
+    const gs = xs.filter((g) => g.c === c); const p = (r) => pct(gs.filter((g) => g.res === r).length, gs.length);
+    return barRow(name, nf.format(gs.length) + ' games', [[p('W'), 'var(--win)'], [p('D'), 'var(--draw)'], [p('L'), 'var(--loss)']], p('W') + '%');
+  }).join('');
+  const b = [['50+ lower', -1e9, -50], ['15 to 49 lower', -50, -15], ['Within 15', -15, 15], ['15 to 49 higher', 15, 50], ['50+ higher', 50, 1e9]];
+  $('oppRows').innerHTML = b.map(([l, lo, hi]) => { const gs = xs.filter((g) => g.opre - g.pre >= lo && g.opre - g.pre < hi); return barRow(l, nf.format(gs.length), [[winPct(gs), 'var(--accent)']], gs.length ? winPct(gs) + '%' : '—'); }).join('');
+  const ends = (res, color) => { const gs = xs.filter((g) => g.res === res); return [...group(gs, (g) => g.how)].sort((a, b) => b[1].length - a[1].length).map(([how, hs]) => barRow(how, pct(hs.length, gs.length) + '%', [[pct(hs.length, gs.length), color]], nf.format(hs.length))).join('') || '<div class="empty">None in this period.</div>'; };
+  $('endW').innerHTML = ends('W', 'var(--win)'); $('endL').innerHTML = ends('L', 'var(--loss)'); $('endD').innerHTML = ends('D', 'var(--draw)');
+  const losses = xs.filter((g) => g.res === 'L');
+  $('endLede').textContent = losses.length ? `You resigned ${pct(losses.filter((g) => g.how === 'Resigned').length, losses.length)}% of your losses and were checkmated in ${pct(losses.filter((g) => g.how === 'Checkmated').length, losses.length)}%.` : '';
+  const ops = (c) => [...group(xs.filter((g) => g.c === c), (g) => g.op)].sort((a, b) => b[1].length - a[1].length).slice(0, 8)
+    .map(([op, gs]) => `<tr><td>${esc(op)}</td><td>${gs.length}</td><td>${winPct(gs)}%</td><td>${pct(gs.filter((g) => g.res === 'L').length, gs.length)}%</td></tr>`).join('') || '<tr><td colspan="4" class="empty">No games.</td></tr>';
+  $('opW').innerHTML = ops('w'); $('opB').innerHTML = ops('b');
+  const ups = xs.filter((g) => g.res === 'W' && g.opre > g.pre).sort((a, b) => (b.opre - b.pre) - (a.opre - a.pre)).slice(0, 6);
+  $('upBody').innerHTML = ups.map((g) => `<tr><td>${fmtDay(g.t)}</td><td>${g.opre}</td><td>${g.pre}</td><td class="up">+${g.opre - g.pre}</td><td>${esc(g.how)}</td><td>${/^https:\/\//.test(g.url || '') ? `<a href="${esc(g.url)}" target="_blank" rel="noopener">View</a>` : '—'}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">No wins against higher-rated players in this period.</td></tr>';
+}
+
+function renderHours(xs) {
+  const s = $('hourSvg'), fig = $('hourFig'); fig.querySelectorAll('.tip').forEach((t) => t.remove());
+  const Wd = s.clientWidth, H = s.clientHeight; if (!Wd) return;
+  const labs = ['12–3 am', '3–6 am', '6–9 am', '9 am–noon', '12–3 pm', '3–6 pm', '6–9 pm', '9 pm–12 am'];
+  const shortL = ['12a', '3a', '6a', '9a', '12p', '3p', '6p', '9p'];
+  const rows = labs.map((l, i) => { const gs = xs.filter((g) => Math.floor(Number(parts(g.t).hour) / 3) === i); return { l, s: shortL[i], n: gs.length, w: winPct(gs) }; });
+  const m = { t: 24, r: 6, b: 28, l: 38 }, top = Math.max(70, ...rows.map((r) => r.w + 8));
+  const bw = (Wd - m.l - m.r) / rows.length, Y = (v) => H - m.b - v / top * (H - m.t - m.b);
+  const narrow = Wd < 600;
+  let g = '';
+  for (const v of [0, 25, 50, 75].filter((v) => v <= top)) g += `<line x1="${m.l}" x2="${Wd - m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)" ${v === 50 ? 'stroke-dasharray="4 3" stroke="var(--muted)"' : ''}/><text x="${m.l - 6}" y="${Y(v) + 4}" text-anchor="end">${v}%</text>`;
+  rows.forEach((r, i) => {
+    const x = m.l + i * bw + bw * .15, w = bw * .7;
+    g += `<rect data-i="${i}" x="${x}" y="${Y(r.w)}" width="${w}" height="${Y(0) - Y(r.w)}" rx="3" fill="var(--accent)" opacity="${r.n < 30 ? .4 : 1}"/>` +
+      `<text x="${x + w / 2}" y="${Y(r.w) - 6}" text-anchor="middle">${r.n}</text>` +
+      `<text x="${x + w / 2}" y="${H - 8}" text-anchor="middle">${narrow ? r.s : r.l}</text>`;
+  });
+  s.innerHTML = g;
+  const tip = document.createElement('div'); tip.className = 'tip'; tip.hidden = true; fig.append(tip);
+  s.querySelectorAll('rect').forEach((el) => {
+    const show = () => { const r = rows[+el.dataset.i]; tip.innerHTML = `<b>${r.w}%</b> won<span>${r.l} · ${r.n} games</span>`; tip.hidden = false; tip.style.left = Math.max(0, Math.min(Wd - tip.offsetWidth, +el.getAttribute('x'))) + 'px'; tip.style.top = Math.max(0, +el.getAttribute('y') - 58) + 'px'; };
+    el.addEventListener('pointerenter', show); el.addEventListener('pointerdown', show); el.addEventListener('pointerleave', () => { tip.hidden = true; });
+  });
+}
+
+function render() {
+  document.querySelectorAll('.tabs button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.p === period)));
+  const xs = filtered();
+  renderHeader(xs); renderRating(xs); renderMonthly(xs); renderSplits(xs); renderHours(xs);
+}
+
+document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => {
+  period = b.dataset.p; try { localStorage.setItem('cs-period', period); } catch (e) {} render();
+}));
+let rt; const ro = new ResizeObserver(() => { clearTimeout(rt); rt = setTimeout(() => { const xs = filtered(); renderRating(xs); renderHours(xs); }, 80); });
+ro.observe($('ratingFig')); ro.observe($('hourFig'));
+
+fetch('data/games.json', { cache: 'no-cache' }).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }).then((d) => {
+  ALL = (d.games || []).slice().sort((a, b) => a.t - b.t);
+  // ratings in the archive are after the game; estimate both players' ratings going into it
+  ALL.forEach((g, i) => { g.pre = i ? ALL[i - 1].r : g.r; g.opre = g.o + (g.r - g.pre); }); generated = d.generated;
+  $('meta').textContent = generated ? `Updated ${new Date(generated).toLocaleString('en-US', { timeZone: TZ, month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })} Central` : '';
+  $('foot').textContent = 'Data: chess.com Published-Data API, refreshed daily.';
+  render();
+}).catch((e) => { $('lede').textContent = 'The game data couldn’t be loaded (' + e.message + '). Try refreshing.'; });
+}
+</script>
+</body>
+</html>
