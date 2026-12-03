@@ -71,6 +71,7 @@ td a{color:var(--accent)}
 .estat{border:1px solid var(--line);border-radius:10px;padding:12px 14px}
 .estat .num{font-size:34px;font-weight:600;line-height:1.1}
 .estat .l{font-size:13px;color:var(--muted)}.estat .s{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+.more{border-color:var(--line)!important;color:var(--ink)!important}
 .empty{color:var(--muted);font-size:14px;padding:16px 0}
 details{color:var(--muted);font-size:14px}details p{max-width:72ch}
 footer{color:var(--muted);font-size:13px;padding:0 0 40px}
@@ -121,6 +122,14 @@ footer{color:var(--muted);font-size:13px;padding:0 0 40px}
     <h3 style="margin-top:24px">Your costliest moves</h3>
     <p class="sub">The single move in each game that swung the evaluation most against you. Evaluations are in pawns from your side.</p>
     <div class="scroll"><table><thead><tr><th>Date</th><th>Move</th><th>Eval before</th><th>Eval after</th><th>Result</th><th>Game</th></tr></thead><tbody id="engWorst"></tbody></table></div>
+  </section>
+
+  <section class="card" id="brilliant">
+    <h2>Brilliant moves</h2>
+    <p class="sub" id="brCover">A brilliant here is a piece sacrifice that Stockfish still rates as the best move, played when you weren't already winning easily and leaving you at least roughly equal. That's close to how chess.com describes its !! moves, but its exact rules aren't public, so the two won't always agree.</p>
+    <div class="estats" id="brStats"></div>
+    <div class="scroll" style="margin-top:20px"><table><thead><tr><th>Date</th><th>Move</th><th>Eval after</th><th>Opening</th><th>Result</th><th>Game</th></tr></thead><tbody id="brBody"></tbody></table></div>
+    <div class="tabs" style="margin:12px 0 0"><button type="button" id="brMore" class="more" hidden>Show all</button></div>
   </section>
 
   <div class="two">
@@ -387,13 +396,32 @@ function renderAcc(A) {
   s.querySelectorAll('circle').forEach((c) => { const show = () => { const r = rows[+c.dataset.i]; tip.innerHTML = `<b>${r.me.toFixed(1)}</b> you · ${r.op.toFixed(1)} opponents<span>${fmtMonth(r.k)} · ${r.n} analyzed games</span>`; tip.hidden = false; const x = +c.getAttribute('cx'); tip.style.left = Math.max(0, Math.min(Wd - tip.offsetWidth, x - tip.offsetWidth / 2)) + 'px'; tip.style.top = Math.max(0, +c.getAttribute('cy') - 60) + 'px'; };
     c.addEventListener('pointerenter', show); c.addEventListener('pointerdown', show); c.addEventListener('pointerleave', () => { tip.hidden = true; }); });
 }
+
+let brAll = false;
+function renderBrilliant(xs) {
+  const A = xs.filter((g) => AN[g.id] && Array.isArray(AN[g.id].br)).map((g) => [g, AN[g.id]]);
+  const more = $('brMore');
+  if (!A.length) { $('brStats').innerHTML = '<div class="empty">Brilliant moves show up here once Stockfish has checked games in this period.</div>'; $('brBody').innerHTML = ''; more.hidden = true; return; }
+  const list = A.flatMap(([g, a]) => a.br.map((b) => ({ g, b }))).sort((x, y) => y.g.t - x.g.t || y.b.ply - x.b.ply);
+  const withBr = A.filter(([, a]) => a.br.length).length, opp = A.reduce((n, [, a]) => n + (a.obr || 0), 0);
+  const st = (l, n, s2) => `<div class="estat"><div class="l">${l}</div><div class="num">${n}</div><div class="s">${s2}</div></div>`;
+  $('brStats').innerHTML =
+    st('Your brilliant moves', nf.format(list.length), `in ${nf.format(A.length)} checked games`) +
+    st('Games with a brilliant', pct(withBr, A.length) + '%', `${nf.format(withBr)} games`) +
+    st('Your opponents’ brilliants', nf.format(opp), 'in the same games') +
+    st('Most recent', list.length ? fmtDay(list[0].g.t) : '—', list.length ? `${Math.ceil(list[0].b.ply / 2)}${list[0].b.ply % 2 ? '.' : '...'} ${esc(list[0].b.san)}` : 'None yet');
+  const shown = brAll ? list : list.slice(0, 10);
+  $('brBody').innerHTML = shown.map(({ g, b }) => `<tr><td>${fmtDay(g.t)}</td><td>${Math.ceil(b.ply / 2)}${b.ply % 2 ? '.' : '...'} ${esc(b.san)}!!</td><td>${ev(b.after)}</td><td>${esc(g.op)}</td><td>${{ W: 'Win', L: 'Loss', D: 'Draw' }[g.res]}</td><td>${/^https:\/\//.test(g.url || '') ? `<a href="${esc(g.url)}" target="_blank" rel="noopener">View</a>` : '—'}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">No brilliant moves in this period.</td></tr>';
+  more.hidden = list.length <= 10; more.textContent = brAll ? 'Show fewer' : `Show all ${list.length}`;
+}
 function render() {
-  document.querySelectorAll('.tabs button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.p === period)));
+  document.querySelectorAll('.tabs[role=group] button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.p === period)));
   const xs = filtered();
-  renderHeader(xs); renderRating(xs); renderMonthly(xs); renderSplits(xs); renderHours(xs); renderEngine(xs);
+  renderHeader(xs); renderRating(xs); renderMonthly(xs); renderSplits(xs); renderHours(xs); renderEngine(xs); renderBrilliant(xs);
 }
 
-document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => {
+$('brMore').addEventListener('click', () => { brAll = !brAll; renderBrilliant(filtered()); });
+document.querySelectorAll('.tabs[role=group] button').forEach((b) => b.addEventListener('click', () => {
   period = b.dataset.p; try { localStorage.setItem('cs-period', period); } catch (e) {} render();
 }));
 let rt; const ro = new ResizeObserver(() => { clearTimeout(rt); rt = setTimeout(() => { const xs = filtered(); renderRating(xs); renderHours(xs); renderEngine(xs); }, 80); });

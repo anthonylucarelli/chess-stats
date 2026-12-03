@@ -34,6 +34,8 @@ BUDGET = float(os.environ.get("TIME_BUDGET_MIN", "40")) * 60
 WORKERS = int(os.environ.get("WORKERS", str(os.cpu_count() or 2)))
 CAP = 1000  # centipawns; mates count as +/-10 pawns
 PIECE = {chess.KNIGHT: 3, chess.BISHOP: 3, chess.ROOK: 5, chess.QUEEN: 9}
+VALUE = {chess.PAWN: 1, chess.KNIGHT: 3, chess.BISHOP: 3, chess.ROOK: 5, chess.QUEEN: 9, chess.KING: 100}
+VERSION = 2  # bump when the per-game fields change; older entries are redone, newest first
 
 # One Stockfish process per worker thread; the engines do the heavy work.
 _local = threading.local()
@@ -95,6 +97,46 @@ def phase(board, ply):
     return "endgame" if material <= 26 else "middlegame"
 
 
+def see(board, square, by):
+    """Static exchange: material `by` wins by capturing on `square`, both sides
+    choosing the cheapest legal capture each time and stopping when it stops paying."""
+    target = board.piece_at(square)
+    if target is None or target.color == by:
+        return 0
+    b = board.copy(stack=False)
+    if b.turn != by:
+        b.push(chess.Move.null())
+    captures = [m for m in b.legal_moves if m.to_square == square]
+    if not captures:
+        return 0
+    m = min(captures, key=lambda m: (VALUE[b.piece_type_at(m.from_square)], m.promotion is None))
+    b.push(m)
+    return max(0, VALUE[target.piece_type] - see(b, square, not by))
+
+
+def hanging(board, color):
+    """Biggest material loss `color` faces on any one of its pieces (pawns and king excluded)."""
+    worst = 0
+    for sq, piece in board.piece_map().items():
+        if piece.color == color and piece.piece_type not in (chess.PAWN, chess.KING):
+            worst = max(worst, see(board, sq, not color))
+    return worst
+
+
+def is_sacrifice(board_before, move):
+    """The move leaves material en prise: at least two points more than the
+    mover had hanging before, net of anything the move itself captured."""
+    mover = board_before.turn
+    captured = board_before.piece_at(move.to_square)
+    gained = VALUE[captured.piece_type] if captured else (1 if board_before.is_en_passant(move) else 0)
+    before = hanging(board_before, mover)
+    after_board = board_before.copy(stack=False)
+    after_board.push(move)
+    if after_board.is_checkmate():
+        return False
+    return hanging(after_board, mover) - before - gained >= 2
+
+
 def analyze(game_rec):
     gid, me = game_rec["id"], chess.WHITE if game_rec["c"] == "w" else chess.BLACK
     game = chess.pgn.read_game(io.StringIO(game_rec["pgn"]))
@@ -103,7 +145,7 @@ def analyze(game_rec):
     evals = [evaluate(board)]
     meta = []
     for node in nodes:
-        meta.append((board.turn, phase(board, len(meta)), board.san(node.move), node.clock()))
+        meta.append((board.turn, phase(board, len(meta)), board.san(node.move), node.clock(), is_sacrifice(board, node.move)))
         board.push(node.move)
         evals.append(evaluate(board))
 
@@ -113,7 +155,8 @@ def analyze(game_rec):
     low_clock_blunders = 0
     first_blunder = None
     worst = None
-    for ply, (turn, ph, san, clk) in enumerate(meta):
+    brilliant, opp_brilliant = [], 0
+    for ply, (turn, ph, san, clk, sac) in enumerate(meta):
         sign = 1 if turn == chess.WHITE else -1
         before, after = sign * evals[ply], sign * evals[ply + 1]
         drop = wc(before) - wc(after)
@@ -128,6 +171,14 @@ def analyze(game_rec):
                 low_clock_blunders += 1
         if kind == "b" and first_blunder is None:
             first_blunder = "me" if turn == me else "opp"
+        # Brilliant (an approximation of chess.com's): a piece sacrifice that is
+        # still the engine's choice, played when not already winning easily,
+        # that leaves the mover no worse than roughly equal.
+        if sac and drop <= 0.03 and wc(before) < 0.75 and after >= -50:
+            if turn == me:
+                brilliant.append({"ply": ply + 1, "san": san, "after": after})
+            else:
+                opp_brilliant += 1
         if turn == me and (worst is None or drop > worst["drop"]):
             worst = {"ply": ply + 1, "san": san, "before": before, "after": after, "drop": round(drop, 3)}
 
@@ -143,6 +194,8 @@ def analyze(game_rec):
         "end": my_sign * evals[-1],          # final eval from my side, centipawns
         "worst": worst if worst and worst["drop"] >= 0.1 else None,
         "plies": len(meta),
+        "br": brilliant, "obr": opp_brilliant,
+        "v": VERSION,
     }
 
 
@@ -167,9 +220,10 @@ def main():
 
     with open(PGNS) as f:
         todo = [json.loads(line) for line in f if line.strip()]
-    todo = [g for g in todo if g["id"] not in data["games"]]
-    todo.sort(key=lambda g: g.get("t", 0), reverse=True)  # newest first
-    print(f"{len(data['games'])} games already analyzed, {len(todo)} to go, {WORKERS} workers, depth {DEPTH}.")
+    # new games first, then games analyzed by an older version, newest first
+    todo = [g for g in todo if data["games"].get(g["id"], {}).get("v") != VERSION]
+    todo.sort(key=lambda g: (g["id"] in data["games"], -g.get("t", 0)))
+    print(f"{len(data['games'])} games on file, {len(todo)} to (re)analyze, {WORKERS} workers, depth {DEPTH}.")
 
     done = failed = 0
     with ThreadPoolExecutor(max_workers=WORKERS) as pool:
